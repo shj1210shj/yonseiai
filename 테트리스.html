@@ -1,0 +1,206 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <title>테트리스</title>
+  <style>
+    body { background: #111; color: #fff; text-align: center; }
+    canvas { background: #222; display: inline-block; margin-top: 32px; }
+    #next { margin-top:10px }
+  </style>
+</head>
+<body>
+  <h1>테트리스</h1>
+  <div>
+    <canvas id="board" width="200" height="400"></canvas>
+    <canvas id="next" width="100" height="100"></canvas>
+  </div>
+  <div>
+    <span id="score">점수: 0</span>
+  </div>
+  <script>
+    // 보드 크기 상수
+    const COLS = 10, ROWS = 20, BLOCK = 20;
+
+    // 테트리스 블록 정의 (도형별 4x4 배열)
+    const SHAPES = [
+      [[1,1,1,1]],
+      [[1,1],[1,1]],
+      [[0,1,0],[1,1,1]],
+      [[1,1,0],[0,1,1]],
+      [[0,1,1],[1,1,0]],
+      [[1,1,1],[0,1,0]],
+      [[1,1,1],[1,0,0]],
+      [[1,1,1],[0,0,1]]
+    ];
+
+    // 블록 색상
+    const COLORS = ["#00ffff", "#ffff00", "#00ff00", "#ff8800", "#0000ff", "#ff00ff", "#ff0000", "#8888ff"];
+
+    // 게임 변수
+    let board = Array.from({length: ROWS}, () => Array(COLS).fill(0));
+    let current, next, pos, score = 0, speed = 600, timer=null;
+
+    // 블록 무작위 생성
+    function randomShape() {
+      let idx = Math.floor(Math.random() * SHAPES.length);
+      return { shape: SHAPES[idx], color: COLORS[idx], idx };
+    }
+
+    // 블록 그리기
+    function drawBlock(ctx, sx, sy, val, color) {
+      if (!val) return;
+      ctx.fillStyle = color;
+      ctx.fillRect(sx, sy, BLOCK-1, BLOCK-1);
+      ctx.strokeStyle = "#222";
+      ctx.strokeRect(sx, sy, BLOCK-1, BLOCK-1);
+    }
+
+    // 현재 보드 + active 블록을 캔버스에 그림
+    function draw() {
+      let canvas = document.getElementById('board');
+      let ctx = canvas.getContext('2d');
+      ctx.clearRect(0, 0, COLS*BLOCK, ROWS*BLOCK);
+
+      // 보드 그리기
+      for (let r=0; r<ROWS; ++r)
+        for (let c=0; c<COLS; ++c)
+          if (board[r][c])
+            drawBlock(ctx, c*BLOCK, r*BLOCK, 1, COLORS[board[r][c]-1]);
+
+      // active 블록 그리기
+      let s = current.shape, col = current.color;
+      for (let r=0;r<s.length;r++)
+        for (let c=0;c<s[r].length;c++)
+          if (s[r][c])
+            drawBlock(ctx, (pos.x+c)*BLOCK, (pos.y+r)*BLOCK, 1, col);
+    }
+
+    // 다음 블록 표시
+    function drawNext() {
+      let canvas = document.getElementById('next');
+      let ctx = canvas.getContext('2d');
+      ctx.clearRect(0,0,canvas.width,canvas.height);
+      let s = next.shape;
+      let offset = Math.floor((4-s.length)/2)*BLOCK;
+      for (let r=0;r<s.length;r++)
+        for (let c=0;c<s[r].length;c++)
+          if (s[r][c])
+            drawBlock(ctx, c*BLOCK+offset, r*BLOCK+offset, 1, next.color);
+    }
+
+    // 블록 이동(회전, 좌우, 아래)
+    function move(dx,dy,rotate) {
+      let nextPos = {x:pos.x+dx, y:pos.y+dy};
+      let nextShape = current.shape;
+      if (rotate) nextShape = rotateShape(nextShape);
+      if (!isCollide(nextShape, nextPos)) {
+        pos = nextPos; current.shape = nextShape; draw();
+      } else if (dy) {
+        // 아래쪽 충돌(고정)
+        fix();
+      }
+    }
+
+    // 회전 함수
+    function rotateShape(array) {
+      let N = array.length, L = array[0].length;
+      let res = Array.from({length:L},()=>Array(N).fill(0));
+      for(let r=0;r<N;r++)
+        for(let c=0;c<L;c++)
+          res[c][N-1-r]=array[r][c];
+      return res;
+    }
+
+    // 충돌 체크
+    function isCollide(shape, p) {
+      for(let r=0;r<shape.length;r++)
+        for(let c=0;c<shape[r].length;c++)
+          if(shape[r][c]) {
+            let x = p.x+c, y = p.y+r;
+            if (x<0||x>=COLS||y<0||y>=ROWS||board[y][x]) return true;
+          }
+      return false;
+    }
+
+    // 블록 고정, 라인 제거 및 다음블록
+    function fix() {
+      let s = current.shape;
+      for(let r=0;r<s.length;r++)
+        for(let c=0;c<s[r].length;c++)
+          if(s[r][c])
+            board[pos.y+r][pos.x+c]=current.idx+1;
+      clearLines();
+      nextBlock();
+    }
+
+    // 라인 제거 및 점수 증가
+    function clearLines() {
+      let count = 0;
+      for(let r=ROWS-1;r>=0;r--) {
+        if(board[r].every(Boolean)) {
+          board.splice(r,1);
+          board.unshift(Array(COLS).fill(0));
+          count++;
+        }
+      }
+      if (count>0) {
+        score += count*10;
+        document.getElementById('score').textContent = '점수: '+score;
+        if (score >= 50) updateSpeed();
+      }
+    }
+
+    // 난이도(속도) 상승
+    function updateSpeed() {
+      let lv = Math.floor(score/50);
+      speed = 600 * Math.pow(0.8, lv);
+      clearInterval(timer);
+      timer = setInterval(drop,speed);
+    }
+
+    // 다음 블록
+    function nextBlock() {
+      current = next;
+      pos = {x:3, y:0};
+      next = randomShape();
+      if (isCollide(current.shape,pos)) { // 게임오버
+        alert('Game Over! 최종 점수: '+score);
+        reset();
+      }
+      draw();
+      drawNext();
+    }
+
+    // 블록 아래로 한칸
+    function drop() { move(0,1,0); }
+
+    // 게임 리셋 및 시작
+    function reset() {
+      board = Array.from({length: ROWS}, () => Array(COLS).fill(0));
+      score = 0;
+      speed = 600;
+      current = randomShape(); next = randomShape(); pos = {x:3, y:0};
+      document.getElementById('score').textContent = '점수: 0';
+      clearInterval(timer);
+      timer = setInterval(drop, speed);
+      draw(); drawNext();
+    }
+
+    // 키보드 이벤트
+    document.addEventListener('keydown', e=>{
+      switch(e.code){
+        case 'ArrowLeft': move(-1,0,0); break;
+        case 'ArrowRight': move(1,0,0); break;
+        case 'ArrowDown': move(0,1,0); break;
+        case 'ArrowUp': move(0,0,1); break;
+        case 'Space': while(!isCollide(current.shape,{...pos,y:pos.y+1})) pos.y++; fix(); break;
+      }
+      draw();
+    });
+
+    // 첫 시작
+    reset();
+  </script>
+</body>
+</html>
